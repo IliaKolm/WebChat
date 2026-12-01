@@ -1,0 +1,95 @@
+@{
+    ViewData["Title"] = "Home Page";
+}
+
+<h2>@(ViewData["Room"]?.ToString() == "public" ? "Общий чат" : "Приватный чат")</h2>
+
+<form action="" method="post">
+    <div class="mb-3">
+        <input type="text" class="form-control" name="username" id="username" />
+    </div>
+    <button class="btn btn-primary" id="authBtn">Войти</button>
+</form>
+
+<form action="" method="post">
+    <div class="mb-3 mt-4">
+        <input type="text" class="form-control" name="massage" id="message" />
+    </div>
+    <button class="btn btn-primary" id="sendBtn">Отправить</button>
+</form>
+
+<div id="messages">
+
+</div>
+
+
+<script>
+
+    var userInfo = { role: '@(User.IsInRole("admin") ? "admin" : "user")' };
+    const room = '@ViewData["Room"]';
+
+    const hubConnection = new signalR.HubConnectionBuilder()
+        .withUrl("/chat?room=" + encodeURIComponent(room))
+        .build();
+
+    $('#authBtn').on("click", function (e) {
+        e.preventDefault();
+
+        const username = $("#username").val();
+
+        $.post('/auth', {username}, async function(data) {
+            userInfo = data;
+
+
+            if (hubConnection.state == signalR.HubConnectionState.Connected) {
+                await hubConnection.stop();
+            }
+
+            $("#messages").empty();
+            hubConnection.start().catch(err => console.error(err));
+        });
+    });
+
+    $("#sendBtn").on("click", function (e) {
+        e.preventDefault();
+
+        const message = $("#message").val();
+        hubConnection.invoke("Send", message).catch(err => console.error(err));
+    });
+
+    $(document).on('click', ".remove", function (e) {
+        e.preventDefault();
+
+        if (userInfo?.role != "admin") return;
+
+        var elem = $(this)
+        hubConnection.invoke("Remove", elem.data('id')).catch(err => console.error(err));
+    })
+
+    hubConnection.on("RemoveMessage", function (uuid) {
+        console.log("Удаляю сообщение ", uuid);
+        var elem = $('#' + uuid)
+
+        if (elem.length == 1)
+            elem.remove()
+
+    });
+
+    function showMessage(data) {
+        if (document.getElementById(data.id)) return;
+        const elem = $("<p>").attr("id", data.id);
+        elem.append(document.createTextNode(data.date + " " + (data.user ?? "")));
+        elem.append("<br />", document.createTextNode(data.message));
+        if (userInfo?.role == "admin") {
+            elem.append("<br />", $("<a>").attr("href", "#").attr("data-id", data.id).addClass("remove").text("Удалить"));
+        }
+        $('#messages').append(elem);
+    }
+
+    hubConnection.on("History", function (messages) {
+        messages.forEach(showMessage);
+    });
+    hubConnection.on("SendMessage", showMessage);
+
+    hubConnection.start().catch(err => console.error(err));
+</script>
